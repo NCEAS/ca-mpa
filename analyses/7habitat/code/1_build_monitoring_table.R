@@ -322,6 +322,9 @@ rock_mpas <- rock_sites %>%
 rock_subset <- rock_complete %>% 
   # Drop observations for dropped MPAs
   filter(affiliated_mpa %in% rock_mpas$affiliated_mpa) %>% 
+  # Drop SW 14 (Swami's SMCA, MPA): CCFRP fishes only at sites deeper than 10m, SW14 is only
+  # site with mean depth < 10m (closer to 8m) in every buffer, so not aligned with protocol
+  filter(site != "SW14") %>%
   # Drop before data
   filter(age_at_survey >= 0) %>% 
   # Join site visitation information

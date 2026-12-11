@@ -5,6 +5,10 @@
 
 # Merge the species, habitat, and monitoring tables into one df for models
 
+# Then, trim sites whose habitat values lie beyond the range shared by MPA and Reference
+# sites (more than 50% above the narrower of the two maxima), so the MPA-Reference
+# comparison is made where both site types share habitat values.
+
 # Setup -------------------------------------------------------------------------------------------------------------------------
 library(tidyverse) 
 library(gt)
@@ -135,7 +139,7 @@ iterative_trim <- function(dat_long, threshold) {
     df %>%
       left_join(ranges, by = "habitat_var") %>%
       mutate(excess = value - allowed,
-             pct_exceed = 100 * (value - allowed) / ((value + allowed)/2)) %>%
+             pct_exceed = 100 * (value / pmin(MPA, Reference) - 1)) %>%
       filter(excess > 0)
   }
   
@@ -225,7 +229,6 @@ format_table <- function(df, threshold){
              str_replace_all("Smr", "SMR") %>% 
              str_replace_all("Smca", "SMCA")) %>% 
     select(site, site_type, affiliated_mpa, habitat_var, value, pct_exceed, breaks_balance) %>% 
-    mutate(pct_exceed = pct_exceed + threshold) %>% 
     mutate(breaks_balance = case_when(!breaks_balance ~ "No",
                                       breaks_balance & !is.na(value) ~ "Yes",
                                       breaks_balance & is.na(value) ~ "Removed for balance")) %>% 
@@ -235,7 +238,7 @@ format_table <- function(df, threshold){
                affiliated_mpa = "MPA",
                habitat_var = "Variable",
                value = "Site Value",
-               pct_exceed = "% Difference",
+               pct_exceed = "% Beyond Narrower Max",
                breaks_balance = "Breaks MPA/Ref Balance") %>% 
     sub_missing(everything(), missing_text = "") %>% 
     fmt_number(columns = c(value, pct_exceed), decimals = 2)
@@ -337,7 +340,7 @@ surf_ranges <- surf_sites %>%
 surf_violations <- surf_sites %>% 
   left_join(surf_ranges, by = "habitat_var") %>%
   mutate(excess = value - allowed,
-         pct_exceed = 100 * (value - allowed) / ((value + allowed)/2),
+         pct_exceed = 100 * (value / pmin(MPA, Reference) - 1),
          breaks_balance = NA) %>%
   filter(excess > 0) 
 
@@ -370,9 +373,9 @@ rock2 <- rock %>% filter(site %in% rock_trim$remaining$site)
 surf2 <- surf # do not remove any
 
 # Export 
-saveRDS(kelp2, file.path(ltm.dir, "combine_tables/kelp_full.Rds")) 
-saveRDS(surf2, file.path(ltm.dir, "combine_tables/surf_full.Rds")) 
-saveRDS(rock2, file.path(ltm.dir, "combine_tables/ccfrp_full.Rds")) 
+saveRDS(kelp2, file.path(ltm.dir, "combine_tables/kelp_trimmed.Rds")) 
+saveRDS(surf2, file.path(ltm.dir, "combine_tables/surf_trimmed.Rds")) 
+saveRDS(rock2, file.path(ltm.dir, "combine_tables/ccfrp_trimmed.Rds")) 
 
 
 # Build table for sites that are removed from kelp and surf zone
@@ -391,7 +394,6 @@ table <- all_removed %>%
            str_replace_all("Smr", "SMR") %>% 
            str_replace_all("Smca", "SMCA")) %>% 
   select(habitat, site, site_type, affiliated_mpa, habitat_var, value, pct_exceed, breaks_balance) %>% 
-  mutate(pct_exceed = pct_exceed + 30) %>% 
   mutate(breaks_balance = case_when(!breaks_balance ~ "No",
                                     breaks_balance & !is.na(value) ~ "Yes",
                                     breaks_balance & is.na(value) ~ "Removed for balance")) %>% 
@@ -401,7 +403,7 @@ table <- all_removed %>%
              affiliated_mpa = "MPA",
              habitat_var = "Variable",
              value = "Site Value",
-             pct_exceed = "% Difference",
+             pct_exceed = "% Beyond Narrower Max",
              breaks_balance = "Breaks MPA/Ref Balance") %>% 
   sub_missing(everything(), missing_text = "") %>% 
   fmt_number(columns = c(value, pct_exceed), decimals = 2) %>% 
