@@ -4,7 +4,7 @@ library(lme4)
 library(MuMIn)
 library(dplyr)
 
-select_scales <- function(data, pred_list, intx.terms, response, random_effects) {
+select_scales <- function(data, pred_list, intx.terms, response, random_effects, fixed = "site_type * age_at_survey") {
 
   # Select top scales for each predictor
   scale_inputs <- list(
@@ -18,8 +18,6 @@ select_scales <- function(data, pred_list, intx.terms, response, random_effects)
     tri = pred_list$predictor[str_detect(pred_list$predictor, "tri")],
     slope_sd = pred_list$predictor[str_detect(pred_list$predictor, "slope_sd")],
     relief = pred_list$predictor[str_detect(pred_list$predictor, "relief")]) %>% compact()
-  
-  fixed <- "site_type * age_at_survey"
   
   all_results <- purrr::map_dfr(names(scale_inputs), function(var_class) {
     habitat_vars <- scale_inputs[[var_class]]
