@@ -28,7 +28,7 @@ fig.dir <- "~/ca-mpa/analyses/7habitat/figures"
 habitat <- "surf"
 
 # Define subset for modeling (reduced number of columns)
-data_surf <- readRDS(file.path(ltm.dir, "combine_tables/surf_full.Rds")) %>% 
+data_surf <- readRDS(file.path(ltm.dir, "combine_tables/surf_trimmed.Rds")) %>% 
   mutate(site_type = factor(site_type, levels = c("Reference", "MPA"))) %>% 
   dplyr::select(year:affiliated_mpa, size_km2, age_at_survey,species_code:target_status, 
                 assemblage_new, weight_kg, count, kg_per_haul, 
@@ -50,19 +50,19 @@ pred_surf <- data.frame(predictor = grep("^(hard|soft|kelp|depth|aquatic_vegetat
 
 data_sp <- prep_focal_data(
   focal_group = "targeted", 
-  drop_outliers = "no",
   biomass_variable = "kg_per_haul",
   data = data_surf,
   regions = c("North", "Central", "N. Channel Islands", "South")
 )
 
-random_effects <- c("region4/affiliated_mpa")
+random_effects <- c("affiliated_mpa")
 re_string <- create_re_string(random_effects)
 
 scale_selection <- select_scales(data_sp, 
                                  pred_list = pred_surf,
                                  "log_c_biomass", 
                                  intx.terms = "", 
+                                 fixed = "site_type * age_at_survey + region4",
                                  random_effects = random_effects)
 
 # No difference in top scales if add *ST interaction

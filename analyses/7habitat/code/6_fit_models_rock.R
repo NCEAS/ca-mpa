@@ -30,7 +30,7 @@ ltm.dir <- "/home/shares/ca-mpa/data/sync-data/monitoring/processed_data/update_
 fig.dir <- "analyses/7habitat/figures"
 habitat <- "rock"
 
-data_rock <- readRDS(file.path(ltm.dir, "combine_tables/ccfrp_full.Rds")) %>% 
+data_rock <- readRDS(file.path(ltm.dir, "combine_tables/ccfrp_trimmed.Rds")) %>% 
   mutate(site_type = factor(site_type, levels = c("Reference", "MPA"))) %>% 
   dplyr::select(year:affiliated_mpa, size_km2,  age_at_survey,
                 species_code:target_status, assemblage_new, weight_kg,
@@ -53,14 +53,13 @@ pred_rock <- data.frame(predictor = grep("^(hard|kelp|depth|tri|slope|relief)", 
 # Prep the data for the given analysis
 data_sp <- prep_focal_data(
   focal_group = "targeted", 
-  drop_outliers = "no",
   biomass_variable = "weight_kg",
   data = data_rock,
   regions = c("North", "Central", "N. Channel Islands", "South")
 )
 
 # Provide some of the global variables
-random_effects <- c("region4/affiliated_mpa/site", "year")
+random_effects <- c("affiliated_mpa/site", "year")
 re_string <- create_re_string(random_effects)
 
 
@@ -68,6 +67,7 @@ scale_selection <- select_scales(data_sp,
                                  pred_list = pred_rock,
                                  "log_c_biomass", # log_c_biomass for gauss
                                  intx.terms = "", # for the interaction with the habitat variable
+                                 fixed = "site_type * age_at_survey + region4",
                                  random_effects = random_effects)
 
 scale_selection$formatted_table # inspect
