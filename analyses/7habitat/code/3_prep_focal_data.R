@@ -4,7 +4,7 @@
 
 # This splits the data prep and the modeling piece into two parts
 
-prep_focal_data <- function(focal_group, drop_outliers, biomass_variable, data, regions){
+prep_focal_data <- function(focal_group, biomass_variable, data, regions){
   
   print(paste("Starting:", focal_group))
   
@@ -22,37 +22,7 @@ prep_focal_data <- function(focal_group, drop_outliers, biomass_variable, data, 
     distinct(site, across(all_of(grep("^hard|soft|depth|aquatic|tri|slope|relief", names(.), value = TRUE)))) %>%
     mutate_at(vars(grep("^hard|soft|depth|aquatic|tri|slope|relief", names(.), value = TRUE)), scale)
   
-  if (drop_outliers == "yes") {
-    # Remove sites with extreme values in static vars (depth and hard bottom)
-    extreme_site <- site_static %>% 
-      pivot_longer(cols = depth_cv_100:hard_bottom_500, names_to = "variable", values_to = "value") %>% 
-      filter(!between(value, -3.5, 3.5)) %>% 
-      pivot_wider(names_from = variable, values_from = value)
-    
-    # Check balance of remaining sites (ensure still MPA/Ref pairs)
-    extreme_site_balance <- data1 %>% 
-      filter(!site %in% extreme_site$site) %>% 
-      distinct(site, site_type, affiliated_mpa, year) %>% 
-      group_by(affiliated_mpa, site_type) %>% 
-      summarize(n_site_year = n(), .groups = 'drop') %>% 
-      pivot_wider(names_from = site_type, values_from = n_site_year) %>% 
-      filter(is.na(MPA) | is.na(Reference))
-    
-    data2 <- data1 %>%
-      filter(!site %in% extreme_site$site) %>%
-      filter(!affiliated_mpa %in% extreme_site_balance$affiliated_mpa)
-    
-    print(paste("  Number of extreme sites dropped:", length(extreme_site$site)))
-    print(paste("  Number of extreme MPAs dropped:", length(extreme_site_balance$affiliated_mpa)))
-    
-  } else {
-    data2 <- data1
-  }
-  
-  # Save data2 to environment for inspecting
-  assign("data2", data2, envir = .GlobalEnv)
-  
-  data3 <- data2 %>%
+  data2 <- data1 %>%
     mutate(year = as.factor(year),
            bioregion = as.factor(bioregion),
            region4 = as.factor(region4),
@@ -61,6 +31,8 @@ prep_focal_data <- function(focal_group, drop_outliers, biomass_variable, data, 
     dplyr::select(!all_of(c(grep("^hard|soft|depth|aquatic|tri|slope|relief", names(.), value = TRUE)))) %>% 
     # Join the scaled static variables
     left_join(site_static, by = "site") %>% 
+    # Keep MPA age in years before scaling 
+    mutate(mpa_age_years = age_at_survey) %>%
     # Scale age
     mutate_at(vars(grep("^age|size", names(.), value = TRUE)), scale) %>% 
     # Scale the kelp within each year (so it's relative to the annual average instead of across all years)
@@ -69,8 +41,8 @@ prep_focal_data <- function(focal_group, drop_outliers, biomass_variable, data, 
     mutate(site = as.factor(site))
   
   # Save final output for the model
-  data_sp <- data3
-  rm(data1, data2, data3)
+  data_sp <- data2
+  rm(data1, data2)
   
   # Add a small constant, defined as the minimum value for that species
   const <- if_else(min(data_sp$biomass) > 0, 0, min(data_sp$biomass[data_sp$biomass > 0]/2, na.rm = TRUE))
