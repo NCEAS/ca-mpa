@@ -65,13 +65,6 @@ scale_selection <- select_scales(data_sp,
                                  random_effects = random_effects) 
 
 scale_selection$formatted_table
-
-# This yields singular fits for the bathy variables for region - likely
-# because REML = F and there is some correlation between depth + region
-# (though initial explorations showed likely not problematic enough to change)
-
-# Decide to keep region as random effect because we want to differentiate the habitat
-# effects from the region-specific differences.
 # gtsave(scale_selection$formatted_table, file.path(fig.dir, paste("tableSX", habitat, re_string, "habitat_scale.png", sep = "-")))
 
 # Extract models with the top scales
