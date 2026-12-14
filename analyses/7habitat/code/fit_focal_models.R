@@ -40,7 +40,7 @@ fit_focal_models <- function(data, pred_list, top_scales, core_vars, random_effe
     if (focal %in% top_scales) {focal_models[[focal]] <<- m}
 
     # Get AICc, R2, and fixed effects information
-    aicc <- map_dbl(list(f_full, f_xmain, f_base), ~ AICc(lme4::lmer(.x, data = data, REML = F)))
+    aicc <- map_dbl(list(f_full, f_xmain, f_base), ~ AICc(lme4::lmer(.x, data = data, REML = F,  control = lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 1e6)))))
     r2 <- performance::r2_nakagawa(m)
     cs <- coef(summary(m))
 

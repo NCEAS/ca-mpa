@@ -16,8 +16,8 @@ rm(list = ls())
 gc()
 
 source("analyses/7habitat/code/helper_functions.R") 
-source("analyses/7habitat/code/5_scale_selection.R") 
 source("analyses/7habitat/code/3_prep_focal_data.R")  
+source("analyses/7habitat/code/5_scale_selection.R") 
 source("analyses/7habitat/code/fit_focal_models.R")
 
 # Read Data --------------------------------------------------------------------
@@ -45,7 +45,6 @@ pred_rock <- data.frame(predictor = grep("^(hard|kelp|depth|tri|slope|relief)", 
 
 # Build Data -------------------------------------------------------------------
 
-# Prep the data for the given analysis
 data_sp <- prep_focal_data(
   focal_group = "targeted", 
   biomass_variable = "weight_kg",
@@ -53,7 +52,6 @@ data_sp <- prep_focal_data(
   regions = c("North", "Central", "N. Channel Islands", "South")
 )
 
-# Provide some of the global variables
 random_effects <- c("affiliated_mpa/site", "year")
 re_string <- create_re_string(random_effects)
 
@@ -67,7 +65,7 @@ scale_selection <- select_scales(data_sp,
 scale_selection$formatted_table # inspect
 # gtsave(scale_selection$formatted_table , file.path(fig.dir, paste("tableSX", habitat, re_string, "habitat_scale.png", sep = "-")))
 
-# Only fit models with the top scales
+# Extract the top scales for each habitat variable
 top_scales <- scale_selection$results %>% janitor::clean_names() %>% 
   filter(delta == 0) %>% 
   pull(model)
