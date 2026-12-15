@@ -1,194 +1,124 @@
-# Make AICc, R2, and Nested Tables
+# Table 1: MPA Effects Details
 # Cori Lopazanski
-# Feb 2025
-
+# December 2026
 
 # Setup ------------------------------------------------------------------------
 
+library(tidyverse)
+library(lmerTest)
+library(MuMIn)
 library(gt)
 library(performance)
-library(tidyverse)
 
 rm(list = ls())
 gc()
 
-source("analyses/7habitat/code/helper_functions.R")  
-
+out.dir <- "analyses/7habitat/output/focal"
 fig.dir <- "~/ca-mpa/analyses/7habitat/figures"
 
 
-# Load Results & Tables --------------------------------------------------------
+# Read data ---------------------------------------------------------------------
 
-get_results <- function(habitat, re_string){
-  
-  results_file <- paste(habitat, re_string, "selection_results.rds", sep = "_")
-  results <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/results", results_file)) 
-  
-  return(results)
-}
+# Models and data
+rock <- readRDS(file.path(out.dir, "focal_models_rock.rds"))
+kelp <- readRDS(file.path(out.dir, "focal_models_kelp.rds"))
+surf <- readRDS(file.path(out.dir, "focal_models_surf.rds"))
+
+models <- list(rock = rock, kelp = kelp, surf = surf)
+
+# Network effect
+network <- bind_rows(read_csv(file.path(out.dir, "network_mpa_effect_rock.csv")),
+                     read_csv(file.path(out.dir, "network_mpa_effect_kelp.csv")),
+                     read_csv(file.path(out.dir, "network_mpa_effect_surf.csv")))
+network
+
+# Habitat effect from the top scales
+estimates <- bind_rows(read_csv(file.path(out.dir, "focal_estimates_rock.csv")),
+                       read_csv(file.path(out.dir, "focal_estimates_kelp.csv")),
+                       read_csv(file.path(out.dir, "focal_estimates_surf.csv"))) |>
+  filter(selected_scale == T) |>
+  filter(term == "PxAxX")
+estimates
+
+# Age scaling
+# MPA age was standardized before fitting, so P * A is per SD of age, which
+# differs by ecosystem. Pull the original SD to rescale back so all of them
+# are in the same units (per year)
+
+age_sd <- tibble(eco = c("rock", "kelp", "surf"),
+  age_sd_years = c(attr(rock$data$age_at_survey, "scaled:scale"),
+                   attr(kelp$data$age_at_survey, "scaled:scale"),
+                   attr(surf$data$age_at_survey, "scaled:scale")))
+
+age_sd
+
+# Build ---------------------------------------------------------------------
+
+var_labels <- c(hard_bottom = "Hard bottom",
+                soft_bottom = "Soft bottom",
+                kelp_annual = "Kelp canopy",
+                aquatic_vegetation_bed = "Max biotic extent",
+                depth_mean = "Depth mean",
+                depth_cv = "Depth CV",
+                slope_sd = "Slope SD",
+                relief = "Vertical relief")
 
 
-rock <- get_results("rock", "rmsy")
-kelp <- get_results("kelp", "rmsy")
-surf <- get_results("surf", "rm")
+ref_rows <- network |> 
+  mutate(row_label = case_when(
+    model == "base" ~ "No habitat",
+    model == "main_effects" ~ "Habitat as main effects"),
+    term = "PxA") |>
+  select(eco, row_label, term, est, lo, hi, p, r2_marginal, r2_conditional)
+ 
+cond_rows <- estimates |> 
+  mutate(
+    row_label = paste0(var_labels[variable], " (", scale, " m)"),
+    order = match(variable, names(var_labels))) |> 
+  select(eco, row_label, order, term, est, lo, hi, p = p_adj, r2_marginal, r2_conditional)
 
-# Build Table 1 ----------------------------------------------------------------
+cond_rows
 
-# Combined version that has AICc and R2 for the models from each ecosystem
-rock_aicc <- rock$aicc_table %>% mutate(Model = str_remove_all(Model, "\\+ST\\*A"))
-kelp_aicc <- kelp$aicc_table %>% mutate(Model = str_remove_all(Model, "\\+ST\\*A"))
-surf_aicc <- surf$aicc_table
+fmt_p <- function(p) {if_else(p < 0.001, "<0.001", sprintf("%.3f", p))}
+
+table_data <- bind_rows(ref_rows, cond_rows) |> 
+  left_join(age_sd, by = "eco") |> 
+  mutate(across(c(est, lo, hi), ~ .x/age_sd_years)) |> 
+  mutate(order = replace_na(order, 0)) |> 
+  mutate(eco = factor(eco, levels = c("rock", "kelp", "surf"))) |> 
+  mutate(eco_label = case_when(eco == "rock" ~ "Shallow reef",
+                               eco == "kelp" ~ "Kelp forest",
+                               eco == "surf" ~ "Surf zone")) |> 
+  arrange(eco, order, desc(row_label == "No habitat")) |> 
+  mutate(estimate = sprintf("%.3f [%.3f, %.3f]", est, lo, hi),
+         pa_est = if_else(term == "PxA", estimate, NA),
+         pa_p = if_else(term == "PxA", fmt_p(p), NA),
+         pax_est = if_else(term == "PxAxX", estimate, NA),
+         pax_q = if_else(term == "PxAxX", fmt_p(p), NA),
+         sig = term == "PxAxX" & p < 0.05) |> 
+  select(eco_label, row_label, pa_est, pa_p, pax_est, pax_q, r2_marginal, r2_conditional, sig)
 
 
-# Combine the different AICc tables into one dataframe
-combined_aicc <- bind_rows(`Shallow reef` = rock_aicc,
-                           `Kelp forest` = kelp_aicc,
-                           `Surf zone` = surf_aicc, .id = "Ecosystem") %>% 
-  mutate(Model = str_replace(Model, "AV", "MB") %>% 
-           str_replace_all("ST", "P") %>% 
-           str_replace_all("\\+", " + ")) %>% 
-  mutate(Type = case_when(top == TRUE ~ "top",
-                          Model == "P*A" ~ "base",
-                          TRUE ~ NA))
 
-# Get models for R2 comparison
-model_lists <- list(`Shallow reef` = rock$models, `Kelp forest` = kelp$models, `Surf zone` = surf$models)
-
-model_long <- map2_dfr(
-  model_lists,
-  names(model_lists),
-  ~ tibble(
-    Ecosystem = .y,
-    Type = c("top", "base"),
-    Marginal_R2 = map_dbl(c(.x$top, .x$base), ~ r2_nakagawa(.x)$R2_marginal),
-    Conditional_R2 = map_dbl(c(.x$top, .x$base), ~ r2_nakagawa(.x)$R2_conditional)
-  )
-)
-
-model_long
-
-# Build Combined AICc and R2 Table (EcoApps) ----
-
-# tag combined_aicc rows that correspond to the 'top' and 'base' models, join the R2 values, and drop the helper
-aicc_with_r2 <- combined_aicc %>%
-  left_join(model_long, by = c("Ecosystem", "Type")) %>%
-  select(-Type) %>%
-  gt(groupname_col = "Ecosystem") %>%
-  cols_label(delta = "ΔAICc",
-             weight = "AICc weight",
-             Marginal_R2 = html("Marginal R&sup2;"),
-             Conditional_R2 = html("Conditional R&sup2;")) %>%
-  fmt_number(columns = c(delta, weight, Marginal_R2, Conditional_R2), decimals = 3) %>% 
-  sub_missing(columns = everything(), missing_text = "") %>% 
+table1 <- table_data |> 
+  gt(groupname_col = "eco_label", rowname_col = "row_label") |> 
+  cols_label(pa_est = "MPA effect (P × A) [95% CI]",
+             pa_p = "p",
+             pax_est = "P × A × Habitat [95% CI]",
+             pax_q = "q",
+             r2_marginal = html("Marginal R&sup2;"),
+             r2_conditional = html("Conditional R&sup2;")) |>
+  fmt_number(columns = c(r2_marginal, r2_conditional), decimals = 3) |>
+  sub_missing(columns = everything(), missing_text = "") |>
+  tab_style(style = cell_text(weight = "bold"),
+            locations = cells_body(columns = c(pax_est, pax_q), rows = sig)) |>
+  cols_hide(sig) |>
   tab_options(table.font.names = "Times New Roman",
               table.font.size = px(12),
-              data_row.padding = px(6),
+              data_row.padding = px(4),
               row_group.padding = px(6),
-              heading.align = "left",
-              table.width = pct(100)) %>% 
-  tab_style(style = cell_text(font = "Times New Roman", size = px(12)),
-             locations = cells_body(columns = everything())) %>% 
-  tab_style(style = cell_text(font = "Times New Roman", size = px(12), weight = "bold"),
-            locations = cells_column_labels(columns = everything())) %>% 
-  tab_style(style = cell_text(font = "Times New Roman", size = px(12), weight = "bold", decorate = "underline"),
-            locations = cells_row_groups()) %>% 
-  tab_style(style = cell_text(font = "Times New Roman", size = px(12), weight = "bold"),
-            locations = cells_body(rows = top == TRUE)) %>%   
-  cols_hide("top") %>% 
-  tab_source_note(source_note = paste0(
-    "Notes: Models shown are within ΔAICc ≤ 2 of the top-ranked model or are the base model without any habitat variables (P*A). The final competitive model for each ecosystem after applying the nesting rule is bolded. ",
-    "Abbreviations: H = hard bottom; S = soft bottom; P = protected status; DM = depth mean; DCV = depth coefficient of variation; SSD = standard deviation in slope; K = annual kelp canopy cover; MB = maximum biotic extent; A = MPA age.")) 
+              table.width = pct(100)) |>
+  tab_style(style = cell_text(weight = "bold"),
+            locations = list(cells_column_labels(), cells_row_groups()))
 
-aicc_with_r2
-
-
-
-# Build Nested Table ------------------------------------------------------------
-
-
-r2_difference <- model_long %>%
- dplyr::select(-c(Conditional_R2)) %>% 
-  pivot_wider(names_from = Type, values_from = Marginal_R2) %>%
-  mutate(Marginal_R2_diff = (top - base)*100) %>%
-  select(Ecosystem, Marginal_R2_diff)
-r2_difference
-
-
-# Function to extract variance components
-extract_re_variance <- function(model, ecosystem, model_type) {
-  vc <- as.data.frame(VarCorr(model))
-  total_var <- sum(vc$vcov)
-  
-  vc %>%
-    mutate(
-      Ecosystem = ecosystem,
-      Model = model_type,
-      Group = grp,
-      Variance = vcov,
-      Percent = 100 * vcov / total_var
-    ) %>%
-    select(Ecosystem, Model, Group, Variance, Percent)
-}
-
-
-# Extract variance contributions for top and base models
-re_variance <- map2_dfr(model_lists, names(model_lists), function(models, eco) {
-  bind_rows(
-    extract_re_variance(models$top,  ecosystem = eco, model_type = "top"),
-    extract_re_variance(models$base, ecosystem = eco, model_type = "base")
-  )
-})
-
-re_variance %>% 
-  gt(groupname_col = "Ecosystem") %>% 
-  fmt_number(columns = c("Variance", "Percent"), decimals = 3)
-
-
-# Get percent comparisons
-# Extracting the interaction effect between protected status and MPA age from a designated “base model” for each ecosystem,
-# then converting that coefficient from log scale to an interpretable percent change per year.
-
-# Pulls the first instance of the target term from each results table.
-#Computes a Wald 95% CI on the log scale.
-# Exponentiates the coefficient and CI bounds, subtracts 1, and scales by 100 to express the effect as percent change per year (implicitly treating the model as log-link / multiplicative).
-# Returns a tidy summary per ecosystem.
-
-# Standardizing and reporting the annual percent effect of protection (via the interaction term) across ecosystems, based on the base model.
-
-get_base_beta <- function(results, ecosystem_name){
-  row <- results %>%
-    filter(key == "Base Model", term_revised == "Protected Status x MPA Age") %>%
-    slice(1)
-  
-  beta <- row$estimate
-  se <- row$std_error
-  ci_low <- beta - 1.96 * se
-  ci_high <- beta + 1.96 * se
-  
-  pct <- (exp(beta) - 1) * 100
-  pct_low <- (exp(ci_low) - 1) * 100
-  pct_high <- (exp(ci_high) - 1) * 100
-  
-  tibble(
-    ecosystem = ecosystem_name,
-    beta = beta,
-    se = se,
-    pct_per_year = round(pct, 2),
-    pct_low = round(pct_low, 2),
-    pct_high = round(pct_high, 2)
-  )
-}
-
-ecosystem_list <- list(rock$all_results, kelp$all_results, surf$all_results)
-ecosystem_names <- c("shallow_reef", "kelp_forest", "surf_zone")
-
-pct_base <- map2_dfr(ecosystem_list, ecosystem_names, get_base_beta)
-
-# formatted table with CI column
-pct_base_table <- pct_base %>%
-  mutate(pct_CI = sprintf("%0.2f%% (%0.2f to %0.2f%%)", pct_per_year, pct_low, pct_high)) %>%
-  select(ecosystem, beta, se, pct_CI) %>% 
-  gt() %>% 
-  fmt_number(decimals = 2)
-
-pct_base_table
+table1
