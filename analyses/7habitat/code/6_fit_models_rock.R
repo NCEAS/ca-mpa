@@ -111,16 +111,26 @@ focal_models <- focal$models
 # Network pa
 network_pa <- map_dfr(list(base = m_base, main_effects = m_main), function(m) {
   cs <- coef(summary(m))["site_typeMPA:age_at_survey", ]
+  r2 <- performance::r2_nakagawa(m)
+  # ML refit for AICc, with bobyqa to match the focal model comparisons
+  m_ml <- lme4::lmer(formula(m), data = data_sp, REML = F,
+                     control = lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 1e6)))
   tibble(
     est = cs[["Estimate"]],
     se = cs[["Std. Error"]],
     df = cs[["df"]],
-    p = cs[["Pr(>|t|)"]])
+    p = cs[["Pr(>|t|)"]],
+    aicc = AICc(m_ml),
+    r2_marginal = r2$R2_marginal,
+    r2_conditional = r2$R2_conditional,
+    n_obs = nobs(m),
+    n_sites = n_distinct(data_sp$site))
 }, .id = "model") |> 
   mutate(
     eco = habitat,
     lo = est - qnorm(0.975) * se,
     hi = est + qnorm(0.975) * se,
+    dAICc_vs_base = aicc - aicc[model == "base"],
     controls = c("", paste(controls_all, collapse = " + ")))
 
 network_pa
