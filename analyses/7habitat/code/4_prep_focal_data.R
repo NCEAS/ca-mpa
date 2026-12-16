@@ -1,8 +1,7 @@
-# Prep focal dataset for models
+# Prep dataset for models
 # Cori Lopazanski
 # March 2025
 
-# This splits the data prep and the modeling piece into two parts
 
 prep_focal_data <- function(focal_group, biomass_variable, data, regions){
   
