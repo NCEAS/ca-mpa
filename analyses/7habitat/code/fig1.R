@@ -34,9 +34,9 @@ historical <- read_sf("/home/shares/ca-mpa/data/sync-data/gis_data/raw/MPA_CA_MP
 
 # Filter to the sites that are included in the analayses
 site_cols <- c("year", "site", "site_type", "bioregion", "region4", "affiliated_mpa")
-included_kelp <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "kelp_filtered_targeted_msy_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Kelp forest")
-included_rock <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "rock_filtered_targeted_rmsy_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Shallow reef")
-included_surf <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "surf_filtered_targeted_m_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Surf zone")
+included_kelp <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "kelp_targeted_msy_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Kelp forest")
+included_rock <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "rock_targeted_rmy_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Shallow reef")
+included_surf <- readRDS(file.path("~/ca-mpa/analyses/7habitat/output/data", "surf_targeted_rm_data.rds")) %>% distinct(across(all_of(site_cols))) %>% mutate(habitat = "Surf zone")
 
 included_sites <- bind_rows(included_kelp, included_rock, included_surf)
 rm(included_kelp, included_rock, included_surf)
@@ -82,14 +82,15 @@ eco_colors <- c("Shallow reef" ="#b3332f",
 tmap_mode("plot")
 
 site_map <- tm_shape(ca_land) +
-  tm_polygons(col = "gray80", border.col = NULL) +
+  tm_polygons(col = "gray90", border.col = NULL) +
   tm_shape(mpa_poly) + tm_borders() +
   tm_shape(sites) +
-  tm_dots(fill = "habitat", fill_alpha = 0.8, 
-          fill.scale = tm_scale_categorical(values = eco_colors), size = 1,
+  tm_dots(fill = "habitat", fill_alpha = 0.7, 
+          fill.scale = tm_scale_categorical(values = eco_colors), size = 0.7,
           fill.legend = tm_legend(title = "", frame = FALSE)) +
   tm_graticules(lines = F) +
-  tm_scalebar(position = tm_pos_in(pos.h = "left", pos.v = "bottom")) +
+  tm_scalebar(breaks = c(0, 50, 100, 150, 200),
+              position = tm_pos_in(pos.h = "left", pos.v = "bottom")) +
   tm_layout(frame = FALSE,          
     panel.label.bg.color= NA,                     
     panel.label.bg.alpha= 0,
@@ -158,7 +159,6 @@ ggplot() +
         plot.margin = margin(0, 0, 0, 0))
 
 
-
 # Point lobos with habitat data 
 habitat <- readRDS(file.path("/home/shares/ca-mpa/data/sync-data/habitat_pmep/processed_v2/combined",
                              "combined_mpas_23_30_31_32.Rds"))
@@ -193,11 +193,12 @@ hab_colors <- c(
 
 
 lobos_inset <- ggplot() +
-  geom_sf(data = ca_land, fill = "gray90", color = NA) +
-  geom_sf(data = lobos_habitat %>% filter(habitat_class %in% c("Hard Bottom", "Soft Bottom")), aes(fill = habitat_class)) + 
+  geom_sf(data = ca_land, fill = "gray85", color = NA) +
+  geom_sf(data = lobos_habitat %>% filter(habitat_class %in% c("Hard Bottom", "Soft Bottom")), 
+          aes(fill = habitat_class, color = habitat_class)) + 
   geom_sf(data = lobos_habitat %>% filter(!habitat_class %in% c("Hard Bottom", "Soft Bottom")), 
-          aes(fill = habitat_class)) + 
-  geom_sf(data = kelp_poly, aes(fill = habitat_class))+
+          aes(fill = habitat_class, color = habitat_class)) + 
+  geom_sf(data = kelp_poly, aes(fill = habitat_class, color = habitat_class))+
  # geom_tile(data = kelp_df, aes(x = x, y = y, fill = habitat_class)) + 
   geom_sf(data = lobos_mpa, fill = "transparent", color = "black", lwd = 0.7) +
   geom_segment(data = lobos_label, aes(x = top_edge$X - 0.02, y = top_edge$Y, xend = x, yend = y), color = "black", linewidth = 0.3) +
@@ -222,6 +223,67 @@ lobos_inset <- ggplot() +
 lobos_inset
 ggsave(file.path(fig.dir, "habitat-fig1-lobos.png"), plot = lobos_inset, width = 4.5, height = 5.5, units = 'in', dpi = 600)
 
+# Test lobos inset with tmap so scale bar will match 
+# Combine habitat and kelp into one layer, so tmap draws one fill legend.
+# tmap draws features in row order, so this keeps the ggplot layering:
+# hard/soft bottom first, then max biotic extent, then kelp on top.
+lobos_fill <- bind_rows(
+  st_sf(habitat_class = as.character(lobos_habitat$habitat_class),
+        geometry = st_geometry(st_transform(lobos_habitat, 4326))) %>%
+    arrange(!habitat_class %in% c("Hard Bottom", "Soft Bottom")),
+  st_sf(habitat_class = kelp_poly$habitat_class,
+        geometry = st_geometry(st_transform(kelp_poly, 4326)))
+) %>%
+  mutate(habitat_class = factor(habitat_class, levels = names(hab_colors)))
+
+# Leader line from the MPA edge to the label (replaces geom_segment)
+lobos_leader <- st_sfc(
+  st_linestring(matrix(c(top_edge$X - 0.02, top_edge$Y,
+                         lobos_label$x,     lobos_label$y), ncol = 2, byrow = TRUE)),
+  crs = 4326)
+
+lobos_label_sf <- st_as_sf(lobos_label, coords = c("x", "y"), crs = 4326)
+
+# Same extent as coord_sf(), plus the 5% padding that expand = T added
+lobos_bb <- st_bbox(c(xmin = -122.025, xmax = -121.915,
+                      ymin = 36.438,   ymax = 36.592), crs = st_crs(4326))
+
+tmap_mode("plot")
+
+lobos_inset <- tm_shape(ca_land, bbox = lobos_bb) +
+  tm_polygons(fill = "gray90", col = NULL) +
+  tm_shape(lobos_fill) +
+  tm_polygons(fill = "habitat_class",
+              fill.scale = tm_scale_categorical(values = hab_colors),
+              fill.legend = tm_legend(title = "", frame = FALSE, bg.color = NA,
+                                      position = tm_pos_in(pos.h = "right", pos.v = "top")),
+              col = "grey35", #col = "habitat_class",
+           #   col.scale = tm_scale_categorical(values = hab_colors),
+              lwd = 0.3) +
+  tm_shape(lobos_mpa) +
+  tm_borders(col = "black", lwd = 2) +
+  tm_shape(lobos_leader) +
+  tm_lines(col = "black", lwd = 1) +
+  tm_shape(lobos_label_sf) +
+  tm_labels(text = "name", size = 1, bgcol = "white", bgcol_alpha = 1) +
+  tm_shape(lobos_sites) +
+  tm_dots(fill = "habitat",
+          fill.scale = tm_scale_categorical(values = eco_colors),
+          fill.legend = tm_legend_hide(),
+          size = 0.6) +
+  tm_scalebar(breaks = c(0, 0.5, 1, 1.5, 2, 2.5),
+              position = tm_pos_in(pos.h = 0.29, pos.v = 0.05), bg.color = NA) +
+  tm_layout(frame = FALSE,
+            bg.color = hab_colors[["Soft Bottom"]],
+            inner.margins = c(0, 0, 0, 0),
+            outer.margins = c(0, 0, 0, 0))
+
+lobos_inset
+
+tmap_save(lobos_inset, file.path(fig.dir, "habitat-fig1-lobos.png"),
+          width = 4, height = 7, units = "in", dpi = 600)
+
+
 # 3. Build inset for sites --------------------------------------------------------------------
 
 site_buffers <- readRDS(file.path("/home/shares/ca-mpa/data/sync-data/habitat_pmep/processed_v2/combined/buffers",
@@ -239,19 +301,19 @@ site_buffers2 <- site_buffers %>%
 unique(site_buffers2$site)
 
 # To pick which sites, can run this to explore which to include:
-tmap_mode('view')
+# tmap_mode('view')
 
-tm_shape(site_buffers2 %>% filter(habitat_class != "Max Biotic Extent")) +
-  tm_polygons(fill = "habitat_class",
-              fill.scale = tm_scale_categorical(values = hab_colors)) +
-  tm_shape(site_buffers2 %>% filter(habitat_class == "Max Biotic Extent")) +
-  tm_polygons(fill = "habitat_class",
-              fill.scale = tm_scale_categorical(values = hab_colors), 
-              fill.legend = tm_legend_hide()) +
-  tm_shape(lobos_sites) +
-  tm_dots(fill = "habitat", 
-          fill.scale = tm_scale_categorical(values = eco_colors),
-          size = 1) 
+# tm_shape(site_buffers2 %>% filter(habitat_class != "Max Biotic Extent")) +
+#   tm_polygons(fill = "habitat_class",
+#               fill.scale = tm_scale_categorical(values = hab_colors)) +
+#   tm_shape(site_buffers2 %>% filter(habitat_class == "Max Biotic Extent")) +
+#   tm_polygons(fill = "habitat_class",
+#               fill.scale = tm_scale_categorical(values = hab_colors), 
+#               fill.legend = tm_legend_hide()) +
+#   tm_shape(lobos_sites) +
+#   tm_dots(fill = "habitat", 
+#           fill.scale = tm_scale_categorical(values = eco_colors),
+#           size = 1) 
 
 # Process plots for each site
 sites_sub <- st_transform(lobos_sites, crs = st_crs(site_buffers2))
@@ -265,27 +327,34 @@ site_plot_data <- site_buffers2 %>%
     label <- paste(unique(dat$habitat), unique(dat$site_type), unique(dat$site), sep = " | ")
     
     plot <- ggplot(dat) +
-      geom_sf(aes(fill = habitat_class), color = NA, alpha = 1) +
-      geom_sf(data = kelp, aes(fill = habitat_class)) + 
+      # Grey background inside the 500 m buffer only, drawn under the habitat layers;
+      # the rest of the inset stays transparent
+      ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
+                           aes(x0 = st_coordinates(geometry)[,1],
+                               y0 = st_coordinates(geometry)[,2],
+                               r = 500),
+                           fill = "grey85", color = NA, inherit.aes = FALSE) +
+      geom_sf(aes(fill = habitat_class), color = "grey35", alpha = 1) +
+      geom_sf(data = kelp, aes(fill = habitat_class, color = "grey35")) + 
       scale_fill_manual(values = hab_colors, drop = FALSE) +
-      ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
-                  aes(x0 = st_coordinates(geometry)[,1],
-                      y0 = st_coordinates(geometry)[,2],
-                      r = 500,
-                      color = habitat),
-                  fill = NA, linewidth = 1) +
-      ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
-                           aes(x0 = st_coordinates(geometry)[,1],
-                               y0 = st_coordinates(geometry)[,2],
-                               r = 250,
-                               color = habitat),
-                           fill = NA, linewidth = 1) +
-      ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
-                           aes(x0 = st_coordinates(geometry)[,1],
-                               y0 = st_coordinates(geometry)[,2],
-                               r = 50,
-                               color = habitat),
-                           fill = NA, linewidth = 1) +
+      # ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
+      #             aes(x0 = st_coordinates(geometry)[,1],
+      #                 y0 = st_coordinates(geometry)[,2],
+      #                 r = 500,
+      #                 color = habitat),
+      #             fill = NA, linewidth = 1) +
+      # ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
+      #                      aes(x0 = st_coordinates(geometry)[,1],
+      #                          y0 = st_coordinates(geometry)[,2],
+      #                          r = 250,
+      #                          color = habitat),
+      #                      fill = NA, linewidth = 1) +
+      # ggforce::geom_circle(data = sites_sub %>% filter(site == unique(dat$site)),
+      #                      aes(x0 = st_coordinates(geometry)[,1],
+      #                          y0 = st_coordinates(geometry)[,2],
+      #                          r = 50,
+      #                          color = habitat),
+      #                      fill = NA, linewidth = 1) +
       scale_color_manual(values = eco_colors, drop = FALSE) +
       coord_sf(expand = T) +
       theme_void() +
@@ -375,4 +444,3 @@ ggplot() +
         plot.margin = margin(0, 0, 0, 0))
 
 ggsave(file.path(fig.dir, "habitat-pres-lobos.png"), dpi = 600, width = 6, height = 6)
-
